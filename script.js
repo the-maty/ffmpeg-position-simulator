@@ -179,12 +179,15 @@ function generateCommand() {
         return;
     }
     const filter = `[0:v]crop=w=${w}:h=${h}:x=${x}:y=${y},boxblur=luma_radius=min(${radius}\\,floor((min(cw\\,ch)-1)/2)):luma_power=1[blur];[0:v][blur]overlay=x=${overlayX}:y=${overlayY},format=yuv420p[vout]`;
-    // Nekopírujeme globální metadata ani metadata video/zvukových stop.
+    // Nekopírujeme globální metadata ani metadata jednotlivých stop.
     // Kapitoly včetně jejich názvů zachováváme podle nastavení aplikace.
     const metadata = `-map_metadata:g -1 -map_metadata:s -1 -map_chapters 0 -metadata encoder= -metadata:s encoder= -fflags +bitexact`;
-    const encoder = `ffmpeg -i ${shellQuote(videoName)} -filter_complex ${shellQuote(filter)} -map '[vout]' -map '0:a?' ${metadata} -c:v hevc_videotoolbox -b:v`;
+    // MKV zachová původní titulky, MP4 potřebuje textový formát mov_text.
+    const subtitleCodec = document.getElementById("outputExt").value === ".mp4" ? "mov_text" : "copy";
+    const outputOptions = `-c:a copy -c:s ${subtitleCodec}`;
+    const encoder = `ffmpeg -i ${shellQuote(videoName)} -filter_complex ${shellQuote(filter)} -map '[vout]' -map '0:a?' -map '0:s?' ${metadata} -c:v hevc_videotoolbox -b:v`;
     if (mode === "manual") {
-        output.value = `${encoder} ${Math.floor(Number(rawBitrate) * 0.8)} -c:a copy ${shellQuote(outputName)}`;
+        output.value = `${encoder} ${Math.floor(Number(rawBitrate) * 0.8)} ${outputOptions} ${shellQuote(outputName)}`;
         return;
     }
     // Metadata mají přednost. Bez nich spočítáme průměr jen z paketů první
@@ -221,7 +224,7 @@ function generateCommand() {
         `if [ -z "$bps" ]; then\n` +
         `  printf '%s\\n' 'Metadata neobsahují datový tok. Počítám ho z video paketů; u velkého souboru to může chvíli trvat…' >&2\n` +
         `  bps=$(${packetProbe} | ${packetBitrate})\nfi\n` +
-        `if [ -n "$bps" ]; then\n  ${encoder} "$bps" -c:a copy ${shellQuote(outputName)}\n` +
+        `if [ -n "$bps" ]; then\n  ${encoder} "$bps" ${outputOptions} ${shellQuote(outputName)}\n` +
         `else\n  printf '%s\\n' 'Datový tok videa se nepodařilo zjistit. Zvolte ruční zadání bps.' >&2\n  false\nfi`;
 
 }

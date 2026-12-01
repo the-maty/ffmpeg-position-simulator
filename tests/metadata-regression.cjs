@@ -36,15 +36,21 @@ try {
         '[CHAPTER]\nTIMEBASE=1/1000\nSTART=200\nEND=400\ntitle=Closing chapter\n');
     const attachment = path.join(temp, 'original-source.txt');
     fs.writeFileSync(attachment, 'PRIVATE_ORIGIN attached file');
+    const subtitles = path.join(temp, 'subtitles.srt');
+    fs.writeFileSync(subtitles, '1\n00:00:00,050 --> 00:00:00,350\nSubtitle content stays.\n');
     const input = path.join(temp, 'PRIVATE_ORIGIN.mkv');
     run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=10:duration=0.4',
         '-f', 'lavfi', '-i', 'sine=duration=0.4', '-f', 'ffmetadata', '-i', chapters,
-        '-map', '0:v', '-map', '1:a', '-map_chapters', '2', '-c:v', 'mpeg4', '-c:a', 'aac',
+        '-f', 'srt', '-i', subtitles, '-f', 'srt', '-i', subtitles,
+        '-map', '0:v', '-map', '1:a', '-map', '3:s', '-map', '4:s', '-map_chapters', '2',
+        '-c:v', 'mpeg4', '-c:a', 'aac', '-c:s', 'copy',
         '-metadata', 'title=PRIVATE_ORIGIN title', '-metadata', 'artist=PRIVATE_ORIGIN author',
         '-metadata', 'comment=PRIVATE_ORIGIN comment', '-metadata', 'creation_time=2020-01-02T03:04:05Z',
         '-metadata:s:v', 'title=PRIVATE_ORIGIN video', '-metadata:s:v', 'BPS=1000000',
         '-metadata:s:a', 'title=PRIVATE_ORIGIN audio', '-metadata:s:a', 'language=eng',
+        '-metadata:s:s', 'title=PRIVATE_ORIGIN subtitles',
         '-attach', attachment, '-metadata:s:t', 'mimetype=text/plain', input]);
+    const expectedSubtitles = run('ffmpeg', ['-v', 'error', '-i', input, '-map', '0:s:0', '-f', 'srt', '-']);
 
     element('videoFile').listeners.change[0]({ target: { files: [{ name: path.basename(input) }] } });
     assert.equal(element('outputName').value, 'output', 'Selected filename must not be used in the output name');
@@ -74,9 +80,16 @@ try {
             const audio = probe.streams.find(stream => stream.codec_type === 'audio');
             assert(audio, 'Keep audio');
             assert(!audio.tags?.language || audio.tags.language === 'und', 'Remove original audio language tag');
+            const subtitleStreams = probe.streams.filter(stream => stream.codec_type === 'subtitle');
+            assert.equal(subtitleStreams.length, 2, 'Keep all subtitle tracks');
+            for (let i = 0; i < subtitleStreams.length; i++) {
+                assert.equal(subtitleStreams[i].codec_name, ext === '.mkv' ? 'subrip' : 'mov_text');
+                const actual = run('ffmpeg', ['-v', 'error', '-i', output, '-map', `0:s:${i}`, '-f', 'srt', '-']);
+                assert.equal(actual, expectedSubtitles, 'Keep subtitle text and timing');
+            }
         }
     }
-    console.log('Metadata regression: MKV/MP4 in both bitrate modes strip source tags and keep chapter titles/times.');
+    console.log('Metadata regression: MKV/MP4 in both bitrate modes strip source tags and keep chapters and all subtitles.');
 } finally {
     fs.rmSync(temp, { recursive: true, force: true });
 }
