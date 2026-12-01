@@ -74,10 +74,10 @@ document.getElementById("videoFile").addEventListener("change", event => {
     extSelect.value = ext;
     const baseName = match ? match[1] : file.name;
     document.getElementById("videoName").value = baseName;
-    document.getElementById("outputName").value = `${baseName}_blurred`;
+    document.getElementById("outputName").value = "output";
     document.getElementById("outputExt").value = ext === ".mp4" ? ".mp4" : ".mkv";
     setValueSource("inputSource", "auto", "✓ Načteno z vybraného souboru");
-    setValueSource("outputSource", "auto", "✓ Automaticky vytvořený název");
+    setValueSource("outputSource", "auto", "✓ Neutrální název bez původního názvu");
     bg.hidden = false;
     video.hidden = true;
     fileStatus.textContent = `Vybráno: ${file.name}. Zjišťuji rozlišení a načítám náhled…`;
@@ -179,16 +179,48 @@ function generateCommand() {
         return;
     }
     const filter = `[0:v]crop=w=${w}:h=${h}:x=${x}:y=${y},boxblur=luma_radius=min(${radius}\\,floor((min(cw\\,ch)-1)/2)):luma_power=1[blur];[0:v][blur]overlay=x=${overlayX}:y=${overlayY},format=yuv420p[vout]`;
-    const encoder = `ffmpeg -i ${shellQuote(videoName)} -filter_complex ${shellQuote(filter)} -map '[vout]' -map '0:a?' -c:v hevc_videotoolbox -b:v`;
+    // Nekopírujeme globální metadata ani metadata video/zvukových stop.
+    // Kapitoly včetně jejich názvů zachováváme podle nastavení aplikace.
+    const metadata = `-map_metadata:g -1 -map_metadata:s -1 -map_chapters 0 -metadata encoder= -metadata:s encoder= -fflags +bitexact`;
+    const encoder = `ffmpeg -i ${shellQuote(videoName)} -filter_complex ${shellQuote(filter)} -map '[vout]' -map '0:a?' ${metadata} -c:v hevc_videotoolbox -b:v`;
     if (mode === "manual") {
         output.value = `${encoder} ${Math.floor(Number(rawBitrate) * 0.8)} -c:a copy ${shellQuote(outputName)}`;
         return;
     }
-    // BPS v tagu má přednost; pokud chybí, zkusíme bit_rate video stopy.
+    // Metadata mají přednost. Bez nich spočítáme průměr jen z paketů první
+    // video stopy; celkový tok souboru by zahrnoval i zvuk a další stopy.
     const probe = entry => `ffprobe -v error -select_streams v:0 -show_entries ${entry} -of default=noprint_wrappers=1:nokey=1 ${shellQuote(videoName)}`;
-    const calculate = `awk '/^[0-9]+$/ && $0 >= 2 { printf "%.0f", int($0 * 0.8); exit }'`;
-    output.value = `bps=$(${probe("stream_tags=BPS")} | ${calculate})\n` +
+    const calculate = `LC_ALL=C awk '/^[0-9]+$/ && $0 >= 2 { printf "%.0f", int($0 * 0.8); exit }'`;
+    const packetProbe = `ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,dts_time,duration_time,size -of compact=p=0:nk=0 ${shellQuote(videoName)}`;
+    const packetBitrate = `LC_ALL=C awk -F '[|=]' '
+  {
+    pts = dts = ""; duration = size = 0
+    for (i = 1; i < NF; i += 2) {
+      key = $i; value = $(i + 1)
+      if (value !~ /^-?[0-9]+([.][0-9]+)?$/) continue
+      if (key == "pts_time") pts = value
+      if (key == "dts_time") dts = value
+      if (key == "duration_time" && value > 0) duration = value + 0
+      if (key == "size" && value > 0) size = value + 0
+    }
+    time = (pts != "" ? pts : dts)
+    if (time == "" || size <= 0) next
+    time += 0
+    if (!count || time < start) start = time
+    if (!count || time + duration > end) end = time + duration
+    bytes += size; count++
+  }
+  END {
+    if (count && end > start) {
+      rate = int(bytes * 8 / (end - start) * 0.8)
+      if (rate >= 1) printf "%.0f", rate
+    }
+  }'`;
+    output.value = `bps=$(${probe("stream_tags=BPS,BPS-eng")} | ${calculate})\n` +
         `if [ -z "$bps" ]; then bps=$(${probe("stream=bit_rate")} | ${calculate}); fi\n` +
+        `if [ -z "$bps" ]; then\n` +
+        `  printf '%s\\n' 'Metadata neobsahují datový tok. Počítám ho z video paketů; u velkého souboru to může chvíli trvat…' >&2\n` +
+        `  bps=$(${packetProbe} | ${packetBitrate})\nfi\n` +
         `if [ -n "$bps" ]; then\n  ${encoder} "$bps" -c:a copy ${shellQuote(outputName)}\n` +
         `else\n  printf '%s\\n' 'Datový tok videa se nepodařilo zjistit. Zvolte ruční zadání bps.' >&2\n  false\nfi`;
 

@@ -60,7 +60,7 @@
                 <option value="manual">Zadat ručně</option>
             </select>
             <p id="bitrateSource" class="value-source bitrate-source" data-state="pending" aria-live="polite">BPS se zjistí až při spuštění příkazu v terminálu.</p>
-            <p class="bitrate-note">Příkaz použije 80 % datového toku vstupního videa pro HEVC. Hodnota sama o sobě nezaručuje konkrétní kvalitu.</p>
+            <p class="bitrate-note">Příkaz použije 80 % datového toku vstupního videa pro HEVC. Pokud údaj chybí v metadatech, vypočítá průměr z video paketů; načtení celého souboru může chvíli trvat. Hodnota sama o sobě nezaručuje konkrétní kvalitu.</p>
             <div id="manualBitrate" hidden>
                 <label for="targetBitrate">Datový tok vstupního videa v bitech za sekundu (bps):</label>
                 <input type="number" id="targetBitrate" min="1" step="1" placeholder="např. 5962043">
@@ -69,6 +69,7 @@
     </div>
 
     <p class="preview-note">Rozmazání v náhledu je orientační; výsledný obraz zpracuje FFmpeg.</p>
+    <p class="preview-note">Příkaz odstraní převzatá metadata souboru a video/zvukových stop. Kapitoly včetně názvů zůstanou zachované. Názvy kapitol i obsah obrazu a zvuku mohou dál prozradit původ videa.</p>
     <div id="stageWrapper">
         <img id="bg" src="template.png" alt="Ukázkový obrázek" draggable="false">
         <video id="previewVideo" muted playsinline preload="auto" hidden></video>
