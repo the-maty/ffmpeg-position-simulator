@@ -56,6 +56,15 @@ sel.addEventListener("pointermove", event => {
 sel.addEventListener("pointerup", () => { interaction = null; });
 sel.addEventListener("pointercancel", () => { interaction = null; });
 
+function normalizedOutputName(baseName) {
+    const name = baseName.normalize("NFD")
+        .replace(/\p{M}/gu, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+    return `${name || "video"}_blurred`;
+}
+
 document.getElementById("videoFile").addEventListener("change", event => {
     const file = event.target.files[0];
     if (!file) return;
@@ -74,10 +83,10 @@ document.getElementById("videoFile").addEventListener("change", event => {
     extSelect.value = ext;
     const baseName = match ? match[1] : file.name;
     document.getElementById("videoName").value = baseName;
-    document.getElementById("outputName").value = "output";
+    document.getElementById("outputName").value = normalizedOutputName(baseName);
     document.getElementById("outputExt").value = ext === ".mp4" ? ".mp4" : ".mkv";
     setValueSource("inputSource", "auto", "✓ Načteno z vybraného souboru");
-    setValueSource("outputSource", "auto", "✓ Neutrální název bez původního názvu");
+    setValueSource("outputSource", "auto", "✓ Normalizovaný název bez diakritiky, s podtržítky a _blurred");
     bg.hidden = false;
     video.hidden = true;
     fileStatus.textContent = `Vybráno: ${file.name}. Zjišťuji rozlišení a načítám náhled…`;

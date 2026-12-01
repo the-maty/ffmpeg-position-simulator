@@ -24,6 +24,11 @@ const context = { document: { getElementById: element, createElement: () => elem
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8'), context);
 
+assert.equal(context.normalizedOutputName('Muz\u030ci v letu S01E01 Poklad CZ 2026'),
+    'muzi_v_letu_s01e01_poklad_cz_2026_blurred');
+assert.equal(context.normalizedOutputName('  Žluťoučký... KŮŇ -- 2026!  '), 'zlutoucky_kun_2026_blurred');
+assert.equal(context.normalizedOutputName('...'), 'video_blurred');
+
 function run(program, args) {
     const result = spawnSync(program, args, { encoding: 'utf8' });
     assert.equal(result.status, 0, `${program}: ${result.stderr || result.error}`);
@@ -53,7 +58,7 @@ try {
     const expectedSubtitles = run('ffmpeg', ['-v', 'error', '-i', input, '-map', '0:s:0', '-f', 'srt', '-']);
 
     element('videoFile').listeners.change[0]({ target: { files: [{ name: path.basename(input) }] } });
-    assert.equal(element('outputName').value, 'output', 'Selected filename must not be used in the output name');
+    assert.equal(element('outputName').value, 'private_origin_blurred', 'Output name must normalize the selected filename and append _blurred');
     element('videoName').value = input;
 
     for (const mode of ['manual', 'auto']) {
