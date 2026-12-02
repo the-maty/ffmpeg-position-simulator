@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FFmpeg Blur Area Builder | HEVC Optimized</title>
+    <title>FFmpeg Object Concealment | HEVC Optimized</title>
     <link rel="stylesheet" href="style.css">
     <script src="filename-crypto.js" defer></script>
     <script src="script.js" defer></script>
@@ -11,7 +11,7 @@
 <body>
 
 <div class="container">
-    <h2>FFmpeg Blur Area Builder (HEVC Optimized)</h2>
+    <h2>FFmpeg Object Concealment (HEVC Optimized)</h2>
 
     <div class="controls">
         <div class="control-group">
@@ -50,7 +50,7 @@
                 Rozlišení videa: <input type="number" id="videoWidth" value="1920" min="2" step="1" style="width: 70px;"> x
                 <input type="number" id="videoHeight" value="1080" min="2" step="1" style="width: 70px;">
                 <small id="resolutionSource" class="value-source inline-source" data-state="default" aria-live="polite">Výchozí hodnota</small><br>
-                Síla rozmazání: <input type="number" id="blurRadius" value="20" min="0" step="1" style="width: 60px;">
+                <p class="bitrate-note">Označte celé logo včetně průhledných okrajů, stínu a pohybu. Skrytí se nastaví automaticky. Okolní přesah a plynulý přechod se doplní automaticky. Rekonstrukce nahradí objekt barvami z okolí; složité textury a zakryté detaily nemusí obnovit věrně. Bez dostupného čistého okolí se použije neutrální tmavá výplň. Výběr je pevný po celou dobu videa.</p>
             </div>
         </div>
 
@@ -86,7 +86,7 @@
         </div>
     </div>
 
-    <p class="preview-note">Rozmazání v náhledu je orientační; výsledný obraz zpracuje FFmpeg.</p>
+    <p class="preview-note">Náhled ukazuje polohu výběru, nikoli výsledek rekonstrukce. Výsledný obraz zkontrolujte po zpracování ve FFmpeg.</p>
     <p class="preview-note">Zvuk, titulky a kapitoly včetně názvů se zachovají. MKV kopíruje titulky beze změny; MP4 převádí textové titulky a může změnit jejich vzhled. Pro obrazové titulky zvolte MKV.</p>
     <p class="preview-note">Příkaz odstraní převzatá metadata souboru a jednotlivých stop. Názvy kapitol i obsah obrazu, zvuku a titulků mohou dál prozradit původ videa.</p>
     <div id="stageWrapper">

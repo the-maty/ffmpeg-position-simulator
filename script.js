@@ -176,24 +176,64 @@ function fileName(inputId, extId) {
     return (name.toLowerCase().endsWith(ext.toLowerCase()) ? name : name + ext);
 }
 
-// CSS používá gaussovské rozostření; přepočet přibližuje jeden průchod boxblur.
-function updateBlurPreview() {
-    const videoW = Number(document.getElementById("videoWidth").value);
-    const videoH = Number(document.getElementById("videoHeight").value);
-    const requested = Number(document.getElementById("blurRadius").value);
-    if (!(videoW >= 2 && videoH >= 2 && Number.isFinite(requested))) {
-        sel.style.setProperty("--preview-blur", "0px");
-        return;
-    }
-    const x = Math.min(Math.floor(selection.x * videoW / 2) * 2, Math.floor((videoW - 2) / 2) * 2);
-    const y = Math.min(Math.floor(selection.y * videoH / 2) * 2, Math.floor((videoH - 2) / 2) * 2);
-    const right = Math.min(Math.ceil((selection.x + selection.w) * videoW / 2) * 2, Math.floor(videoW / 2) * 2);
-    const bottom = Math.min(Math.ceil((selection.y + selection.h) * videoH / 2) * 2, Math.floor(videoH / 2) * 2);
-    const minDimension = Math.min(Math.max(2, right - x), Math.max(2, bottom - y));
-    const limit = Math.max(0, Math.floor((Math.floor(minDimension / 2) - 1) / 2));
-    const radius = clamp(Math.floor(requested), 0, limit);
-    const scale = stage.getBoundingClientRect().width / videoW;
-    sel.style.setProperty("--preview-blur", `${radius * scale / Math.sqrt(3)}px`);
+function buildConcealmentFilter() {
+    const n = value => Number(value.toFixed(10));
+    const x = clamp(selection.x, 0, 1);
+    const y = clamp(selection.y, 0, 1);
+    const right = clamp(x + selection.w, x, 1);
+    const bottom = clamp(y + selection.h, y, 1);
+    // Relative padding scales with the decoded frame, even when preview metadata
+    // differs. A minimum pixel margin is added by crop expressions below.
+    const px = Math.max((right - x) * 0.25, 0.005);
+    const py = Math.max((bottom - y) * 0.25, 0.005);
+    const left = Math.max(0, x - px), top = Math.max(0, y - py);
+    const endX = Math.min(1, right + px), endY = Math.min(1, bottom + py);
+    const spanX = endX - left, spanY = endY - top;
+    // Floor/ceil outwards; exact=1 and 4:4:4 avoid chroma-grid crop shifts.
+    const origin = (dim, start) => `max(0,floor(${dim}*${n(start)})-4)`;
+    const extent = (dim, start, end) => `min(${dim},ceil(${dim}*${n(end)})+4)-${origin(dim, start)}`;
+    const crop = `crop=w=${extent("iw", left, endX)}:h=${extent("ih", top, endY)}:x=${origin("iw", left)}:y=${origin("ih", top)}:exact=1`;
+    // Conservative bounds account for up to 9 pixels of crop rounding/padding.
+    // Feathering never mixes the selected object back into the result.
+    const coreLeft = `max(0,W*${n((x - left) / spanX)}-10)`;
+    const coreRight = `min(W-1,W*${n((right - left) / spanX)}+10)`;
+    const coreTop = `max(0,H*${n((y - top) / spanY)}-10)`;
+    const coreBottom = `min(H-1,H*${n((bottom - top) / spanY)}+10)`;
+    const ramp = (coord, size, low, high, touchesLow, touchesHigh) => {
+        const l = touchesLow ? "1" : `if(lte(${low},0),1,clip(${coord}/max(1,${low}),0,1))`;
+        const r = touchesHigh ? "1" : `if(gte(${high},${size}-1),1,clip((${size}-1-${coord})/max(1,${size}-1-(${high})),0,1))`;
+        return `min(${l},${r})`;
+    };
+    const rx = ramp("X", "W", coreLeft, coreRight, x === 0, right === 1);
+    const ry = ramp("Y", "H", coreTop, coreBottom, y === 0, bottom === 1);
+    const mask = `st(0,${rx});st(1,${ry});st(2,ld(0)*ld(0)*(3-2*ld(0))*ld(1)*ld(1)*(3-2*ld(1)))`;
+    // Inverse-distance interpolation, like delogo, but with runtime geometry
+    // and unavailable frame-edge samples excluded. p() samples this plane;
+    // no pixel inside the object participates in the reconstruction.
+    const sides = [
+        [left > 0 ? "1" : `gte(max(0,W-9)*${n(x / spanX)},3)`, "max(1,X)", "p(0,Y)"],
+        [endX < 1 ? "1" : `gte(max(0,W-9)*${n((1 - right) / spanX)},3)`, "max(1,W-1-X)", "p(W-1,Y)"],
+        [top > 0 ? "1" : `gte(max(0,H-9)*${n(y / spanY)},3)`, "max(1,Y)", "p(X,0)"],
+        [endY < 1 ? "1" : `gte(max(0,H-9)*${n((1 - bottom) / spanY)},3)`, "max(1,H-1-Y)", "p(X,H-1)"]
+    ];
+    const weights = sides.map(([available, distance], i) => `st(${i},${available}/${distance})`).join(";");
+    const sum = sides.map((_, i) => `ld(${i})`).join("+");
+    const pixels = sides.map(([, , sample], i) => `${sample}*ld(${i})`).join("+");
+    // With no safe boundary (e.g. full-frame selection), fail closed with
+    // neutral YUV instead of retaining any original object pixels.
+    const expression = neutral => `${weights};if(gt(${sum},0),floor((${pixels})/max(0.000001,${sum})+0.5),${neutral})`;
+    // A finite 3x3 average calms boundary noise without letting object pixels
+    // reach the boundary samples (unlike a Gaussian with a long tail).
+    const repair = `avgblur=sizeX=1:sizeY=1,geq=lum='${expression(16)}':cb='${expression(128)}':cr='${expression(128)}',gblur=sigma=0.6:steps=2`;
+    // Quote expressions at the filtergraph level; shellQuote handles the shell.
+    const quoteCommas = value => value.replace(/,/g, "\\,");
+    // Cache the content-independent mask on the first frame; framesync repeats
+    // it at original timestamps instead of evaluating it for every video frame.
+    return `[0:v:0]split[base][region];[region]format=yuv444p,${quoteCommas(crop)},split=3[original][repair][masksrc];` +
+        `[repair]${repair}[reconstructed];` +
+        `[masksrc]trim=end_frame=1,geq=lum='${mask};255*ld(2)':cb='${mask};255*ld(2)':cr='${mask};255*ld(2)'[mask];` +
+        `[original][reconstructed][mask]maskedmerge[patch];` +
+        `[base][patch]overlay=x=${quoteCommas(origin("main_w", left))}:y=${quoteCommas(origin("main_h", top))}:format=auto,format=yuv420p[vout]`;
 }
 
 function generateCommand() {
@@ -222,22 +262,7 @@ function generateCommand() {
     }
     stage.style.aspectRatio = `${videoW} / ${videoH}`;
     stage.style.width = `min(100%, ${500 * videoW / videoH}px)`;
-    updateBlurPreview();
 
-    // FFmpeg dosadí rozměry skutečně dekódovaného snímku, ne rozměry displeje
-    // ani rozměry náhledu, které mohou zohledňovat poměr stran pixelů.
-    const fraction = value => Number(clamp(value, 0, 1).toFixed(10));
-    const start = (size, value) => `min(floor(${size}*${fraction(value)}/2)*2\\,floor((${size}-2)/2)*2)`;
-    const extent = (size, origin, length) =>
-        `max(2\\,min(ceil(${size}*${fraction(origin + length)}/2)*2\\,floor(${size}/2)*2)-${start(size, origin)})`;
-    const x = start("iw", selection.x);
-    const y = start("ih", selection.y);
-    const w = extent("iw", selection.x, selection.w);
-    const h = extent("ih", selection.y, selection.h);
-    const overlayX = start("main_w", selection.x);
-    const overlayY = start("main_h", selection.y);
-    const requestedRadius = Number(document.getElementById("blurRadius").value);
-    const radius = Number.isFinite(requestedRadius) ? Math.max(0, Math.floor(requestedRadius)) : 0;
     const mode = document.getElementById("bitrateMode").value;
     document.getElementById("manualBitrate").hidden = mode !== "manual";
     setValueSource("bitrateSource", mode === "manual" ? "manual" : "pending", mode === "manual"
@@ -248,7 +273,7 @@ function generateCommand() {
         output.value = "Zadejte platný datový tok vstupního videa v bps (alespoň 2).";
         return;
     }
-    const filter = `[0:v]crop=w=${w}:h=${h}:x=${x}:y=${y},boxblur=luma_radius=min(${radius}\\,floor((min(cw\\,ch)-1)/2)):luma_power=1[blur];[0:v][blur]overlay=x=${overlayX}:y=${overlayY},format=yuv420p[vout]`;
+    const filter = buildConcealmentFilter();
     // Nekopírujeme globální metadata ani metadata jednotlivých stop.
     // Kapitoly včetně jejich názvů zachováváme podle nastavení aplikace.
     const metadata = `-map_metadata:g -1 -map_metadata:s -1 -map_chapters 0 -metadata encoder= -metadata:s encoder= -fflags +bitexact`;
@@ -308,7 +333,7 @@ for (const [id, source] of [["videoName", "inputSource"], ["videoExt", "inputSou
     });
 }
 
-["encryptFilename", "filenamePassword", "bitrateMode", "targetBitrate", "videoName", "outputName", "videoExt", "outputExt", "videoWidth", "videoHeight", "blurRadius"]
+["encryptFilename", "filenamePassword", "bitrateMode", "targetBitrate", "videoName", "outputName", "videoExt", "outputExt", "videoWidth", "videoHeight"]
     .forEach(id => document.getElementById(id).addEventListener("input", generateCommand));
 
 document.getElementById("copyBtn").addEventListener("click", async function () {
@@ -323,6 +348,4 @@ document.getElementById("copyBtn").addEventListener("click", async function () {
         setTimeout(() => { this.innerText = "Zkopírovat příkaz"; }, 2000);
     }
 });
-if (typeof ResizeObserver !== "undefined") new ResizeObserver(updateBlurPreview).observe(stage);
-else window.addEventListener("resize", updateBlurPreview);
 generateCommand();
