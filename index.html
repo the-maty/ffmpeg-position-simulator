@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>FFmpeg Blur Area Builder | HEVC Optimized</title>
     <link rel="stylesheet" href="style.css">
+    <script src="filename-crypto.js" defer></script>
     <script src="script.js" defer></script>
 </head>
 <body>
@@ -51,6 +52,23 @@
                 <small id="resolutionSource" class="value-source inline-source" data-state="default" aria-live="polite">Výchozí hodnota</small><br>
                 Síla rozmazání: <input type="number" id="blurRadius" value="20" min="0" step="1" style="width: 60px;">
             </div>
+        </div>
+
+        <div class="control-group">
+            <label><input type="checkbox" id="encryptFilename"> Šifrovat název výsledného souboru</label>
+            <p class="bitrate-note">Šifruje se pouze název, obsah videa zůstává čitelný. Přípona a tagy epizody a kvality ze vstupního názvu zůstanou viditelné. Heslo se nikam neodesílá ani nevkládá do příkazu. Bez hesla nelze název obnovit.</p>
+            <label for="filenamePassword">Heslo pro šifrování / obnovení názvu:</label>
+            <input type="password" id="filenamePassword" class="full-width" autocomplete="off" spellcheck="false">
+            <button type="button" id="encryptNameBtn">Zašifrovat název</button>
+            <p id="encryptionStatus" class="bitrate-note" role="status" aria-live="polite"></p>
+            <details>
+                <summary>Obnovit původní název</summary>
+                <label for="encryptedFilename">Zašifrovaný název souboru:</label>
+                <input type="text" id="encryptedFilename" class="full-width" placeholder="CRYPT1-…~none.mkv" spellcheck="false">
+                <button type="button" id="decryptNameBtn">Zobrazit původní název</button>
+                <p id="decryptionStatus" class="bitrate-note" role="status" aria-live="polite"></p>
+                <p class="bitrate-note">Obnoví název zadaný v poli Output file včetně přípony; soubor nepřejmenovává. Formát CRYPT1 není kompatibilní se starým Bash skriptem CRYPT-. Šifrování vyžaduje HTTPS nebo localhost.</p>
+            </details>
         </div>
 
         <div class="control-group">

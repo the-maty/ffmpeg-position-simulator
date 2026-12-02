@@ -8,6 +8,53 @@ let interaction = null;
 let selectedFileName = "";
 let resolutionEditedDuringLoad = false;
 let loadingVideoMetadata = false;
+let encryptedOutput = null;
+let encryptionRequest = 0;
+
+function encryptionInputs() {
+    return JSON.stringify([fileName("outputName", "outputExt"),
+        document.getElementById("filenamePassword").value, fileName("videoName", "videoExt")]);
+}
+
+document.getElementById("encryptNameBtn").addEventListener("click", async () => {
+    const request = ++encryptionRequest;
+    const inputs = encryptionInputs();
+    const [name, password, source] = JSON.parse(inputs);
+    const status = document.getElementById("encryptionStatus");
+    document.getElementById("encryptFilename").checked = true;
+    encryptedOutput = null;
+    generateCommand();
+    status.textContent = "Šifruji název…";
+    try {
+        const encrypted = await encryptOutputFilename(name, password, source);
+        if (request !== encryptionRequest || inputs !== encryptionInputs()) return;
+        encryptedOutput = { inputs, name: encrypted };
+        generateCommand();
+    } catch (error) {
+        if (request === encryptionRequest && inputs === encryptionInputs()) status.textContent = error.message;
+    }
+});
+
+let decryptionRequest = 0;
+document.getElementById("decryptNameBtn").addEventListener("click", async () => {
+    const request = ++decryptionRequest;
+    const name = document.getElementById("encryptedFilename").value.trim();
+    const password = document.getElementById("filenamePassword").value;
+    const status = document.getElementById("decryptionStatus");
+    status.textContent = "Obnovuji název…";
+    try {
+        const original = await decryptOutputFilename(name, password);
+        if (request === decryptionRequest) status.textContent = original;
+    } catch (error) {
+        if (request === decryptionRequest) status.textContent = error.message;
+    }
+});
+for (const id of ["filenamePassword", "encryptedFilename"]) {
+    document.getElementById(id).addEventListener("input", () => {
+        ++decryptionRequest;
+        document.getElementById("decryptionStatus").textContent = "";
+    });
+}
 
 function setValueSource(id, state, message) {
     const label = document.getElementById(id);
@@ -154,7 +201,21 @@ function generateCommand() {
     const videoH = Number(document.getElementById("videoHeight").value);
     const output = document.getElementById("output");
     const videoName = fileName("videoName", "videoExt");
-    const outputName = fileName("outputName", "outputExt");
+    let outputName = fileName("outputName", "outputExt");
+    const encrypt = document.getElementById("encryptFilename").checked;
+    const encryptionStatus = document.getElementById("encryptionStatus");
+    if (encryptedOutput && encryptedOutput.inputs !== encryptionInputs()) encryptedOutput = null;
+    if (encrypt) {
+        if (!encryptedOutput) {
+            output.value = "Zadejte heslo a klikněte na Zašifrovat název.";
+            encryptionStatus.textContent = "Název zatím není zašifrovaný. Po změně hesla nebo názvů jej zašifrujte znovu.";
+            return;
+        }
+        outputName = encryptedOutput.name;
+        encryptionStatus.textContent = `Výsledný název: ${outputName}`;
+    } else {
+        encryptionStatus.textContent = "Šifrování názvu je vypnuté.";
+    }
     if (!Number.isInteger(videoW) || !Number.isInteger(videoH) || videoW < 2 || videoH < 2) {
         output.value = "Zadejte platné rozlišení alespoň 2 × 2 pixely.";
         return;
@@ -247,7 +308,7 @@ for (const [id, source] of [["videoName", "inputSource"], ["videoExt", "inputSou
     });
 }
 
-["bitrateMode", "targetBitrate", "videoName", "outputName", "videoExt", "outputExt", "videoWidth", "videoHeight", "blurRadius"]
+["encryptFilename", "filenamePassword", "bitrateMode", "targetBitrate", "videoName", "outputName", "videoExt", "outputExt", "videoWidth", "videoHeight", "blurRadius"]
     .forEach(id => document.getElementById(id).addEventListener("input", generateCommand));
 
 document.getElementById("copyBtn").addEventListener("click", async function () {
